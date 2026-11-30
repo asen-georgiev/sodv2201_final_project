@@ -1,108 +1,157 @@
-import type {ReactNode} from 'react'
-import {AuthContext} from './AuthContext'
-import useData from '@/hooks/useData'
-import useLocalStorage from '@/hooks/useLocalStorage'
+import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { isAxiosError } from 'axios'
+import usersService from '@/services/userService'
+import type { ProfileUpdateInput } from '@/services/userService'
+import { AuthContext } from './AuthContext'
+import authService from '@/services/authService'
+
 import type {
     LoginInput,
     RegisterInput,
-    MockUser,
+    RegisterResult,
     User,
-    RegisterResult
 } from '@/types/user'
 
 interface AuthProviderProps {
     children: ReactNode
 }
 
-export default function AuthProvider({children}: AuthProviderProps) {
-    const {users, setUsers} = useData()
-
-    const [currentUserId, setCurrentUserId] = useLocalStorage<string | null>(
-        'currentUserId',
-        null,
-    )
-
-    const matchedUser = users.find(user => user.id === currentUserId)
-
-    const currentUser: User | null = matchedUser
-        ? {
-            id: matchedUser.id,
-            name: matchedUser.name,
-            email: matchedUser.email,
-            phone: matchedUser.phone,
-            role: matchedUser.role,
-        }
-        : null
-
-    function login(input: LoginInput): User | null {
-        const matchedUser = users.find(
-            user =>
-                user.email.toLowerCase() === input.email.trim().toLowerCase() &&
-                user.password === input.password,
+function getErrorMessage(error: unknown): string {
+    if (isAxiosError<{ message?: string }>(error)) {
+        return (
+            error.response?.data?.message ??
+            'Unable to contact the server. Please try again.'
         )
-
-        if (!matchedUser) {
-            return null
-        }
-
-        const user: User = {
-            id: matchedUser.id,
-            name: matchedUser.name,
-            email: matchedUser.email,
-            phone: matchedUser.phone,
-            role: matchedUser.role,
-        }
-        setCurrentUserId(user.id)
-        return user
     }
 
-    function logout(): void {
-        setCurrentUserId(null)
-    }
+    return 'An unexpected error occurred. Please try again.'
+}
 
-    function register(input: RegisterInput): RegisterResult {
-        const name = input.name.trim()
-        const email = input.email.trim().toLowerCase()
+export default function AuthProvider({ children }: AuthProviderProps) {
+    const [currentUser, setCurrentUser] = useState<User | null>(null)
+    const [isLoading, setIsLoading] = useState(true)
+    const [authError, setAuthError] = useState('')
 
-        if (!name || !email || input.password.length < 8) {
-            return {
-                success: false,
-                error: 'Enter your name, email, and a password of at least 8 characters.',
+    useEffect(() => {
+        let cancelled = false
+
+        async function restoreSession() {
+            try {
+                const user = await authService.getCurrentUser()
+
+                if (!cancelled) {
+                    setCurrentUser(user)
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    if (
+                        !isAxiosError(error) ||
+                        error.response?.status !== 401
+                    ) {
+                        setAuthError(getErrorMessage(error))
+                    }
+                }
+            } finally {
+                if (!cancelled) {
+                    setIsLoading(false)
+                }
             }
         }
 
-        const emailExists = users.some(
-            user => user.email.toLowerCase() === email,
-        )
+        void restoreSession()
 
-        if (emailExists) {
+        return () => {
+            cancelled = true
+        }
+    }, [])
+
+    async function login(input: LoginInput): Promise<User | null> {
+        setAuthError('')
+
+        try {
+            const user = await authService.login(input)
+
+            setCurrentUser(user)
+            return user
+        } catch (error) {
+            const message = getErrorMessage(error)
+            setAuthError(message)
+
+            if (isAxiosError(error) && error.response?.status === 401) {
+                return null
+            }
+
+            throw new Error(message, { cause: error })
+        }
+    }
+
+    async function register(
+        input: RegisterInput,
+    ): Promise<RegisterResult> {
+        setAuthError('')
+
+        try {
+            const user = await authService.register(input)
+            setCurrentUser(user)
+
+            return {
+                success: true,
+                user,
+            }
+        } catch (error) {
+            const message = getErrorMessage(error)
+            setAuthError(message)
+
             return {
                 success: false,
-                error: 'An account with this email already exists.',
+                error: message,
             }
         }
+    }
 
-        const user: User = {
-            id: crypto.randomUUID(),
-            name,
-            email,
-            phone: input.phone.trim(),
-            role: 'customer',
+    async function logout(): Promise<void> {
+        setAuthError('')
+
+        try {
+            await authService.logout()
+            setCurrentUser(null)
+        } catch (error) {
+            const message = getErrorMessage(error)
+            setAuthError(message)
+            throw new Error(message, { cause: error })
         }
+    }
 
-        const mockUser: MockUser = {
-            ...user,
-            password: input.password,
+    async function updateMyProfile(input: ProfileUpdateInput): Promise<User> {
+        setAuthError('')
+
+        try {
+            const updatedUser = await usersService.updateMyProfile(input)
+
+            setCurrentUser(updatedUser)
+
+            return updatedUser
+        } catch (error) {
+            const message = getErrorMessage(error)
+            setAuthError(message)
+
+            throw new Error(message, { cause: error })
         }
-
-        setUsers(previousUsers => [...previousUsers, mockUser])
-        setCurrentUserId(user.id)
-
-        return {success: true, user}
     }
 
     return (
-        <AuthContext.Provider value={{currentUser, login, logout, register}}>
+        <AuthContext.Provider
+            value={{
+                currentUser,
+                isLoading,
+                authError,
+                login,
+                logout,
+                register,
+                updateMyProfile,
+            }}
+        >
             {children}
         </AuthContext.Provider>
     )

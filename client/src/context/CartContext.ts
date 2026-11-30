@@ -1,12 +1,23 @@
 import { createContext } from 'react'
-import type { CartItem } from '@/types/cart'
+import type { CartDisplayItem } from '@/types/cart'
+import type { Order } from '@/types/order'
+import type { CreateOrderInput } from '@/services/ordersService'
 
 interface CartContextValue {
-    cart: CartItem[]
-    addItem: (menuItemId: string) => void
-    updateQuantity: (menuItemId: string, quantity: number) => void
-    removeItem: (menuItemId: string) => void
-    clearCart: () => void
+    cart: CartDisplayItem[]
+    isLoading: boolean
+    isUpdating: boolean
+    error: string
+
+    refreshCart: () => Promise<void>
+    addItem: (menuItemId: string) => Promise<void>
+    updateQuantity: (
+        menuItemId: string,
+        quantity: number,
+    ) => Promise<void>
+    removeItem: (menuItemId: string) => Promise<void>
+    clearCart: () => Promise<void>
+    checkout: (input: CreateOrderInput) => Promise<Order>
 }
 
 export const CartContext = createContext<CartContextValue | undefined>(

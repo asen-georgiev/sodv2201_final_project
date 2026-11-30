@@ -1,106 +1,178 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { isAxiosError } from 'axios'
+
 import { CartContext } from './CartContext'
 import useAuth from '@/hooks/useAuth'
 import useData from '@/hooks/useData'
-import useLocalStorage from '@/hooks/useLocalStorage'
-import cartsData from '@/data/carts.json'
-import type { CartsByUser } from '@/types/cart'
+
+import cartService from '@/services/cartService'
+import ordersService from '@/services/ordersService'
+
+import type { CartDisplayItem } from '@/types/cart'
+import type { Order } from '@/types/order'
+import type { CreateOrderInput } from '@/services/ordersService'
 
 interface CartProviderProps {
     children: ReactNode
 }
 
-export default function CartProvider({ children }: CartProviderProps) {
-    const { currentUser } = useAuth()
-    const { menu } = useData()
-
-    const [carts, setCarts] = useLocalStorage<CartsByUser>(
-        'carts',
-        cartsData as CartsByUser,
-    )
-
-    const customerId =
-        currentUser?.role === 'customer' ? currentUser.id : null
-
-    const cart = customerId ? carts[customerId] ?? [] : []
-
-    function addItem(menuItemId: string) {
-        if (!customerId) return
-
-        const dish = menu.find(item => item.id === menuItemId)
-
-        if (!dish || !dish.isAvailable) return
-
-        setCarts(previousCarts => {
-            const customerCart = previousCarts[customerId] ?? []
-
-            const alreadyInCart = customerCart.some(
-                item => item.menuItemId === menuItemId,
-            )
-
-            const updatedCart = alreadyInCart
-                ? customerCart.map(item =>
-                    item.menuItemId === menuItemId
-                        ? { ...item, quantity: item.quantity + 1 }
-                        : item,
-                )
-                : [...customerCart, { menuItemId, quantity: 1 }]
-
-            return {
-                ...previousCarts,
-                [customerId]: updatedCart,
-            }
-        })
+function getErrorMessage(error: unknown): string {
+    if (isAxiosError<{ message?: string }>(error)) {
+        return (
+            error.response?.data?.message ??
+            'Unable to contact the server. Please try again.'
+        )
     }
 
-    function updateQuantity(menuItemId: string, quantity: number) {
-        if (!customerId) return
+    if (error instanceof Error) {
+        return error.message
+    }
 
-        if (!Number.isInteger(quantity) || quantity < 0) return
+    return 'An unexpected error occurred. Please try again.'
+}
 
-        if (quantity === 0) {
-            removeItem(menuItemId)
+export default function CartProvider({ children }: CartProviderProps) {
+    const { currentUser } = useAuth()
+    const { refreshOrders } = useData()
+
+    const customerId = currentUser?.role === 'customer'
+        ? currentUser.id
+        : null
+
+    const [cart, setCart] = useState<CartDisplayItem[]>([])
+    const [isLoading, setIsLoading] = useState(customerId !== null)
+    const [isUpdating, setIsUpdating] = useState(false)
+    const [error, setError] = useState('')
+
+    const requestInProgress = useRef(false)
+
+    useEffect(() => {
+        let cancelled = false
+
+        if (!customerId) {
             return
         }
 
-        setCarts(previousCarts => ({
-            ...previousCarts,
-            [customerId]: (previousCarts[customerId] ?? []).map(item =>
-                item.menuItemId === menuItemId
-                    ? { ...item, quantity }
-                    : item,
-            ),
-        }))
+        async function loadCart() {
+            try {
+                const data = await cartService.getCart()
+
+                if (!cancelled) {
+                    setCart(data)
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    setError(getErrorMessage(error))
+                }
+            } finally {
+                if (!cancelled) {
+                    setIsLoading(false)
+                }
+            }
+        }
+
+        void loadCart()
+
+        return () => {
+            cancelled = true
+        }
+    }, [customerId])
+
+    async function runAction<T>(
+        action: () => Promise<T>,
+    ): Promise<T> {
+        if (!customerId) {
+            throw new Error('Sign in as a customer to use the cart.')
+        }
+
+        if (isLoading || requestInProgress.current) {
+            throw new Error('Please wait for the current cart request.')
+        }
+
+        requestInProgress.current = true
+        setIsUpdating(true)
+        setError('')
+
+        try {
+            return await action()
+        } catch (error) {
+            const message = getErrorMessage(error)
+            setError(message)
+            throw new Error(message, { cause: error })
+        } finally {
+            requestInProgress.current = false
+            setIsUpdating(false)
+        }
     }
 
-    function removeItem(menuItemId: string) {
-        if (!customerId) return
-
-        setCarts(previousCarts => ({
-            ...previousCarts,
-            [customerId]: (previousCarts[customerId] ?? []).filter(
-                item => item.menuItemId !== menuItemId,
-            ),
-        }))
+    async function refreshCart(): Promise<void> {
+        await runAction(async () => {
+            const data = await cartService.getCart()
+            setCart(data)
+        })
     }
 
-    function clearCart() {
-        if (!customerId) return
+    async function addItem(menuItemId: string): Promise<void> {
+        await runAction(async () => {
+            const data = await cartService.addItem(menuItemId)
+            setCart(data)
+        })
+    }
 
-        setCarts(previousCarts => ({
-            ...previousCarts,
-            [customerId]: [],
-        }))
+    async function updateQuantity(
+        menuItemId: string,
+        quantity: number,
+    ): Promise<void> {
+        await runAction(async () => {
+            const data = await cartService.updateQuantity(
+                menuItemId,
+                quantity,
+            )
+
+            setCart(data)
+        })
+    }
+
+    async function removeItem(menuItemId: string): Promise<void> {
+        await runAction(async () => {
+            const data = await cartService.removeItem(menuItemId)
+            setCart(data)
+        })
+    }
+
+    async function clearCart(): Promise<void> {
+        await runAction(async () => {
+            const data = await cartService.clearCart()
+            setCart(data)
+        })
+    }
+
+    async function checkout(input: CreateOrderInput): Promise<Order> {
+        return runAction(async () => {
+            const order = await ordersService.createOrder(input)
+
+            setCart([])
+
+            await refreshOrders()
+
+            return order
+        })
     }
 
     return (
         <CartContext.Provider
             value={{
                 cart,
+                isLoading,
+                isUpdating,
+                error,
+                refreshCart,
                 addItem,
                 updateQuantity,
                 removeItem,
                 clearCart,
+                checkout,
             }}
         >
             {children}

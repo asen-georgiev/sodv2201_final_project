@@ -10,13 +10,13 @@ import App from './App'
 createRoot(document.getElementById('root')!).render(
     <StrictMode>
         <BrowserRouter>
-            <DataProvider>
-                <AuthProvider>
+            <AuthProvider>
+                <DataProvider>
                     <CartProvider>
-                        <App />
+                        <App/>
                     </CartProvider>
-                </AuthProvider>
-            </DataProvider>
+                </DataProvider>
+            </AuthProvider>
         </BrowserRouter>
     </StrictMode>,
 )
