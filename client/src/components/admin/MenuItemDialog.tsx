@@ -1,11 +1,11 @@
-import { useState } from 'react'
-import type { SubmitEvent } from 'react'
-import { MENU_CATEGORIES } from '@/types/menu'
-import type { DietaryOption, MenuItem } from '@/types/menu'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import {useState, useRef} from 'react'
+import type {SubmitEvent} from 'react'
+import {MENU_CATEGORIES} from '@/types/menu'
+import type {DietaryOption, MenuItem} from '@/types/menu'
+import {Button} from '@/components/ui/button'
+import {Input} from '@/components/ui/input'
+import {Label} from '@/components/ui/label'
+import {Textarea} from '@/components/ui/textarea'
 import {
     Dialog,
     DialogContent,
@@ -35,7 +35,7 @@ const dietaryOptions: {
     label: string
     options: DietaryOption[]
 }[] = [
-    { value: 'none', label: 'None', options: [] },
+    {value: 'none', label: 'None', options: []},
     {
         value: 'vegetarian',
         label: 'Vegetarian',
@@ -65,16 +65,11 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
         isAvailable: item?.isAvailable ?? true,
         isPopular: item?.isPopular ?? false,
     })
-
-    const [price, setPrice] = useState(
-        item ? String(item.price) : '',
-    )
-
-    const [ingredients, setIngredients] = useState(
-        item?.ingredients.join(', ') ?? '',
-    )
-
+    const [price, setPrice] = useState(item ? String(item.price) : '',)
+    const [ingredients, setIngredients] = useState(item?.ingredients.join(', ') ?? '',)
     const [error, setError] = useState('')
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
 
     const selectedDiet =
         draft.dietaryOptions.length === 2
@@ -83,6 +78,7 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
 
     async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (submittingRef.current) return
         setError('')
 
         const parsedPrice = Number(price)
@@ -97,24 +93,34 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
             !draft.name.trim() ||
             !draft.description.trim() ||
             !Number.isFinite(parsedPrice) ||
-            parsedPrice <= 0 ||
+            parsedPrice < 0.01 ||
             parsedIngredients.length === 0
         ) {
-            setError('Complete all fields and enter a valid positive price.')
+            setError('Complete all fields and enter a price of at least 0.01.')
             return
         }
 
-        const saveError = await onSave({
-            ...draft,
-            name: draft.name.trim(),
-            description: draft.description.trim(),
-            imageUrl: draft.imageUrl.trim(),
-            price: parsedPrice,
-            ingredients: parsedIngredients,
-        })
+        submittingRef.current = true
+        setIsSubmitting(true)
 
-        if (saveError) {
-            setError(saveError)
+        try {
+            const saveError = await onSave({
+                ...draft,
+                name: draft.name.trim(),
+                description: draft.description.trim(),
+                imageUrl: draft.imageUrl.trim(),
+                price: parsedPrice,
+                ingredients: parsedIngredients,
+            })
+
+            if (saveError) {
+                setError(saveError)
+            }
+        } catch {
+            setError('Could not save the menu item. Please try again.')
+        } finally {
+            submittingRef.current = false
+            setIsSubmitting(false)
         }
     }
 
@@ -122,7 +128,9 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
         <Dialog
             open
             onOpenChange={open => {
-                if (!open) onClose()
+                if (!open && !submittingRef.current) {
+                    onClose()
+                }
             }}
         >
             <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl p-6 sm:max-w-lg">
@@ -302,15 +310,24 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
                     )}
 
                     <DialogFooter>
-                        <Button type="button" variant="outline" onClick={onClose} className="p-5">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isSubmitting}
+                            onClick={() => {
+                                if (!submittingRef.current) {
+                                    onClose()
+                                }
+                            }} className="p-5">
                             Cancel
                         </Button>
 
                         <Button
                             type="submit"
+                            disabled={isSubmitting}
                             className="bg-orange-600 text-white hover:bg-orange-700 p-5"
                         >
-                            Save item
+                            {isSubmitting ? 'Saving…' : 'Save item'}
                         </Button>
                     </DialogFooter>
                 </form>

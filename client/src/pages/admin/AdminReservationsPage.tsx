@@ -100,6 +100,13 @@ export function AdminReservationsPage() {
                 </Alert>
             )}
 
+            {errors.users && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load guest information</AlertTitle>
+                    <AlertDescription>{errors.users}</AlertDescription>
+                </Alert>
+            )}
+
             {actionError && (
                 <Alert variant="destructive" className="mb-6">
                     <AlertTitle>Could not update the reservation</AlertTitle>
@@ -120,11 +127,11 @@ export function AdminReservationsPage() {
                 resultCount={filteredReservations.length}
             />
 
-            {loading.reservations ? (
+            {loading.reservations || loading.users ? (
                 <p className="py-12 text-center text-stone-500">
-                    Loading reservations…
+                    Loading reservations and guests…
                 </p>
-            ) : (
+            ) : errors.reservations || errors.users ? null : (
                 <ReservationsTable
                     reservations={filteredReservations}
                     users={users}

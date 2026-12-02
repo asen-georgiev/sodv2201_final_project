@@ -131,6 +131,13 @@ export function UsersPage() {
                 </Alert>
             )}
 
+            {errors.orders && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load customer order counts</AlertTitle>
+                    <AlertDescription>{errors.orders}</AlertDescription>
+                </Alert>
+            )}
+
             <AdminStats items={stats} />
 
             <AdminFilters
@@ -144,11 +151,11 @@ export function UsersPage() {
                 resultCount={filteredUsers.length}
             />
 
-            {loading.users ? (
+            {loading.users || loading.orders ? (
                 <p className="py-12 text-center text-stone-500">
-                    Loading users…
+                    Loading users and their orders…
                 </p>
-            ) : (
+            ) : errors.users || errors.orders ? null : (
                 <UsersTable
                     users={filteredUsers}
                     orders={orders}

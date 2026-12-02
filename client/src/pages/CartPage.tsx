@@ -1,18 +1,28 @@
-import { ArrowRight } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import {ArrowRight} from 'lucide-react'
+import {NavLink} from 'react-router-dom'
 import UserPageHeader from '@/components/UserPageHeader'
 import CartItems from '@/components/cart/CartItems'
 import useCart from '@/hooks/useCart'
 import CheckoutForm from '@/components/cart/CheckoutForm'
-import type { CheckoutInput } from '@/components/cart/CheckoutForm'
+import type {CheckoutInput} from '@/components/cart/CheckoutForm'
 import useAuth from '@/hooks/useAuth'
-import { useState } from 'react'
-import type { Order } from '@/types/order'
+import {useState} from 'react'
+import type {Order} from '@/types/order'
 import {Alert, AlertDescription, AlertTitle,} from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 
 export default function CartPage() {
-    const { cart, isLoading, isUpdating, updateQuantity, removeItem, checkout } = useCart()
-    const { currentUser } = useAuth()
+    const {
+        cart,
+        isLoading,
+        isUpdating,
+        error: providerError,
+        refreshCart,
+        updateQuantity,
+        removeItem,
+        checkout,
+    } = useCart()
+    const {currentUser} = useAuth()
     const [cartError, setCartError] = useState('')
     const [checkoutError, setCheckoutError] = useState('')
     const [createdOrder, setCreatedOrder] = useState<Order | null>(null)
@@ -24,6 +34,9 @@ export default function CartPage() {
     )
 
     const checkoutDisabled =
+        isLoading ||
+        isUpdating ||
+        Boolean(providerError) ||
         cart.length === 0 ||
         cart.some(item => !item.isAvailable)
 
@@ -87,6 +100,20 @@ export default function CartPage() {
         }
     }
 
+    async function handleRetry() {
+        setCartError('')
+
+        try {
+            await refreshCart()
+        } catch (error) {
+            setCartError(
+                error instanceof Error
+                    ? error.message
+                    : 'Could not load your cart.',
+            )
+        }
+    }
+
     return (
         <div className="py-10">
             <UserPageHeader
@@ -94,10 +121,23 @@ export default function CartPage() {
                 title="Your cart."
                 description="Make it your kind of meal. Review your items and choose how to enjoy them."
             />
-            {cartError && (
+            {(providerError || cartError) && (
                 <Alert variant="destructive" className="mb-6">
-                    <AlertTitle>Could not update your cart</AlertTitle>
-                    <AlertDescription>{cartError}</AlertDescription>
+                    <AlertTitle>Cart request failed</AlertTitle>
+
+                    <AlertDescription>
+                        <p>{cartError || providerError}</p>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isLoading || isUpdating}
+                            onClick={handleRetry}
+                            className="mt-3"
+                        >
+                            {isUpdating ? 'Loading…' : 'Try again'}
+                        </Button>
+                    </AlertDescription>
                 </Alert>
             )}
 
@@ -124,6 +164,10 @@ export default function CartPage() {
                         <p className="py-8 text-center text-stone-600">
                             Loading your cart…
                         </p>
+                    ) : providerError ? (
+                        <p className="py-8 text-center text-stone-600">
+                            Your cart could not be refreshed. Use Try again above.
+                        </p>
                     ) : (
                         <CartItems
                             items={cart}
@@ -138,7 +182,7 @@ export default function CartPage() {
                             to="/menu"
                             className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold text-stone-600 hover:text-emerald-700"
                         >
-                            <ArrowRight className="size-4" />
+                            <ArrowRight className="size-4"/>
                             Continue browsing
                         </NavLink>
                     </div>

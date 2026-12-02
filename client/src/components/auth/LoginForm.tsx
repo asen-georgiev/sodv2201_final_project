@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { LoginInput } from '@/types/user'
-import { useNavigate } from 'react-router-dom'
 import useAuth from '@/hooks/useAuth'
 
 export default function LoginForm() {
@@ -12,21 +12,44 @@ export default function LoginForm() {
         email: '',
         password: '',
     })
+    const [error, setError] = useState('')
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
+
     const { login } = useAuth()
     const navigate = useNavigate()
-    const [error, setError] = useState('')
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
+
+        if (submittingRef.current) return
+
+        submittingRef.current = true
+        setIsSubmitting(true)
         setError('')
-        const user = login(formData)
-        if (!user) {
-            setError('Invalid email or password.')
-            return
+
+        try {
+            const user = await login(formData)
+
+            if (!user) {
+                setError('Invalid email or password.')
+                return
+            }
+
+            navigate(
+                user.role === 'admin' ? '/admin/menu' : '/account',
+                { replace: true },
+            )
+        } catch (error) {
+            setError(
+                error instanceof Error
+                    ? error.message
+                    : 'Unable to sign in. Please try again.',
+            )
+        } finally {
+            submittingRef.current = false
+            setIsSubmitting(false)
         }
-        navigate(user.role === 'admin' ? '/admin/menu' : '/account', {
-            replace: true,
-        })
     }
 
     return (
@@ -55,6 +78,7 @@ export default function LoginForm() {
                     autoComplete="email"
                     placeholder="you@example.com"
                     value={formData.email}
+                    disabled={isSubmitting}
                     onChange={event =>
                         setFormData(previous => ({
                             ...previous,
@@ -75,6 +99,7 @@ export default function LoginForm() {
                     autoComplete="current-password"
                     placeholder="Enter your password"
                     value={formData.password}
+                    disabled={isSubmitting}
                     onChange={event =>
                         setFormData(previous => ({
                             ...previous,
@@ -84,13 +109,19 @@ export default function LoginForm() {
                     required
                 />
             </div>
+
             {error && (
                 <p role="alert" className="text-sm text-red-700">
                     {error}
                 </p>
             )}
-            <Button type="submit" className="w-full bg-orange-600 text-white hover:bg-orange-700 h-auto py-2">
-                Sign in
+
+            <Button
+                type="submit"
+                disabled={isSubmitting}
+                className="h-auto w-full bg-orange-600 py-2 text-white hover:bg-orange-700"
+            >
+                {isSubmitting ? 'Signing in…' : 'Sign in'}
             </Button>
         </form>
     )

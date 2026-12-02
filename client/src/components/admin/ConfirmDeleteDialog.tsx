@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState,useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import {
     Dialog,
@@ -23,14 +23,27 @@ export default function ConfirmDeleteDialog({
                                                 onConfirm,
                                             }: ConfirmDeleteDialogProps) {
     const [error, setError] = useState('')
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
 
     async function handleConfirm() {
+        if (submittingRef.current) return
+
         setError('')
+        submittingRef.current = true
+        setIsSubmitting(true)
 
-        const deleteError = await onConfirm()
+        try {
+            const deleteError = await onConfirm()
 
-        if (deleteError) {
-            setError(deleteError)
+            if (deleteError) {
+                setError(deleteError)
+            }
+        } catch {
+            setError('Could not delete the item. Please try again.')
+        } finally {
+            submittingRef.current = false
+            setIsSubmitting(false)
         }
     }
 
@@ -38,7 +51,9 @@ export default function ConfirmDeleteDialog({
         <Dialog
             open
             onOpenChange={open => {
-                if (!open) onClose()
+                if (!open && !submittingRef.current) {
+                    onClose()
+                }
             }}
         >
             <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl p-7 sm:max-w-lg">
@@ -62,7 +77,12 @@ export default function ConfirmDeleteDialog({
                     <Button
                         type="button"
                         variant="outline"
-                        onClick={onClose}
+                        disabled={isSubmitting}
+                        onClick={() => {
+                            if (!submittingRef.current) {
+                                onClose()
+                            }
+                        }}
                         className="h-auto px-4 py-3"
                     >
                         Cancel
@@ -71,9 +91,10 @@ export default function ConfirmDeleteDialog({
                     <Button
                         type="button"
                         onClick={handleConfirm}
+                        disabled={isSubmitting}
                         className="h-auto bg-red-50 px-4 py-3 text-red-700 hover:bg-red-100"
                     >
-                        Confirm deletion
+                        {isSubmitting ? 'Deleting…' : 'Confirm deletion'}
                     </Button>
                 </DialogFooter>
             </DialogContent>

@@ -86,6 +86,13 @@ export function OrdersPage() {
                 </Alert>
             )}
 
+            {errors.users && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load customer information</AlertTitle>
+                    <AlertDescription>{errors.users}</AlertDescription>
+                </Alert>
+            )}
+
             {actionError && (
                 <Alert variant="destructive" className="mb-6">
                     <AlertTitle>Could not update the order</AlertTitle>
@@ -106,11 +113,11 @@ export function OrdersPage() {
                 resultCount={filteredOrders.length}
             />
 
-            {loading.orders ? (
+            {loading.orders || loading.users ? (
                 <p className="py-12 text-center text-stone-500">
-                    Loading orders…
+                    Loading orders and customers…
                 </p>
-            ) : (
+            ) : errors.orders || errors.users ? null : (
                 <OrdersTable
                     orders={filteredOrders}
                     users={users}
