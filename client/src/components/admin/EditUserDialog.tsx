@@ -16,7 +16,7 @@ import {
 interface EditUserDialogProps {
     user: User
     onClose: () => void
-    onSave: (id: string, name: string, email: string) => string | null
+    onSave: (id: string, name: string, email: string) => Promise<string | null>
 }
 
 export default function EditUserDialog({
@@ -28,7 +28,7 @@ export default function EditUserDialog({
     const [email, setEmail] = useState(user.email)
     const [error, setError] = useState('')
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         setError('')
 
@@ -40,7 +40,7 @@ export default function EditUserDialog({
             return
         }
 
-        const saveError = onSave(user.id, trimmedName, normalizedEmail)
+        const saveError = await onSave(user.id, trimmedName, normalizedEmail)
 
         if (saveError) {
             setError(saveError)

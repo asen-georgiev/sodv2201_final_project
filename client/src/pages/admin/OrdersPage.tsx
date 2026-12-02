@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import AdminPageHeader from '@/components/admin/AdminPageHeader'
 import AdminStats from '@/components/admin/AdminStats'
 import AdminFilters from '@/components/admin/AdminFilters'
@@ -12,10 +14,22 @@ const statusOptions = [
     { label: 'Finished', value: 'finished' },
 ]
 
+function getErrorMessage(error: unknown): string {
+    if (isAxiosError<{ message?: string }>(error)) {
+        return (
+            error.response?.data?.message ??
+            'Unable to contact the server. Please try again.'
+        )
+    }
+
+    return 'An unexpected error occurred. Please try again.'
+}
+
 export function OrdersPage() {
-    const { orders, setOrders, users } = useData()
+    const { orders, users, loading, errors, updateOrderStatus } = useData()
     const [search, setSearch] = useState('')
     const [status, setStatus] = useState('all')
+    const [actionError, setActionError] = useState('')
 
     const stats = [
         {
@@ -48,12 +62,14 @@ export function OrdersPage() {
         return matchesSearch && matchesStatus
     })
 
-    function handleStatusChange(id: string, status: OrderStatus) {
-        setOrders(previousOrders =>
-            previousOrders.map(order =>
-                order.id === id ? { ...order, status } : order,
-            ),
-        )
+    async function handleStatusChange(id: string, status: OrderStatus) {
+        setActionError('')
+
+        try {
+            await updateOrderStatus(id, status)
+        } catch (error) {
+            setActionError(getErrorMessage(error))
+        }
     }
 
     return (
@@ -62,6 +78,20 @@ export function OrdersPage() {
                 title="Orders"
                 description="Submitted orders in one list. Mark them finished when fulfilled."
             />
+
+            {errors.orders && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load orders</AlertTitle>
+                    <AlertDescription>{errors.orders}</AlertDescription>
+                </Alert>
+            )}
+
+            {actionError && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not update the order</AlertTitle>
+                    <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+            )}
 
             <AdminStats items={stats} />
 
@@ -76,12 +106,18 @@ export function OrdersPage() {
                 resultCount={filteredOrders.length}
             />
 
-            <OrdersTable
-                orders={filteredOrders}
-                users={users}
-                totalOrders={orders.length}
-                onStatusChange={handleStatusChange}
-            />
+            {loading.orders ? (
+                <p className="py-12 text-center text-stone-500">
+                    Loading orders…
+                </p>
+            ) : (
+                <OrdersTable
+                    orders={filteredOrders}
+                    users={users}
+                    totalOrders={orders.length}
+                    onStatusChange={handleStatusChange}
+                />
+            )}
         </>
     )
 }

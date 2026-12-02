@@ -27,7 +27,7 @@ export type MenuItemFormData = Omit<MenuItem, 'id'>
 interface MenuItemDialogProps {
     item?: MenuItem
     onClose: () => void
-    onSave: (data: MenuItemFormData) => void
+    onSave: (data: MenuItemFormData) => Promise<string | null>
 }
 
 const dietaryOptions: {
@@ -81,7 +81,7 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
             ? 'both'
             : draft.dietaryOptions[0] ?? 'none'
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         setError('')
 
@@ -104,7 +104,7 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
             return
         }
 
-        onSave({
+        const saveError = await onSave({
             ...draft,
             name: draft.name.trim(),
             description: draft.description.trim(),
@@ -112,6 +112,10 @@ export default function MenuItemDialog({item, onClose, onSave,}: MenuItemDialogP
             price: parsedPrice,
             ingredients: parsedIngredients,
         })
+
+        if (saveError) {
+            setError(saveError)
+        }
     }
 
     return (

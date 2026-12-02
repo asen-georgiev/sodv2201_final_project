@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import AdminPageHeader from '@/components/admin/AdminPageHeader'
 import AdminStats from '@/components/admin/AdminStats'
 import AdminFilters from '@/components/admin/AdminFilters'
@@ -6,6 +8,7 @@ import useData from '@/hooks/useData'
 import UsersTable from '@/components/admin/UsersTable'
 import type { User } from '@/types/user'
 import EditUserDialog from '@/components/admin/EditUserDialog'
+import ConfirmDeleteDialog from '@/components/admin/ConfirmDeleteDialog'
 
 const roleOptions = [
     { label: 'All roles', value: 'all' },
@@ -13,11 +16,23 @@ const roleOptions = [
     { label: 'Administrators', value: 'admin' },
 ]
 
+function getErrorMessage(error: unknown): string {
+    if (isAxiosError<{ message?: string }>(error)) {
+        return (
+            error.response?.data?.message ??
+            'Unable to contact the server. Please try again.'
+        )
+    }
+
+    return 'An unexpected error occurred. Please try again.'
+}
+
 export function UsersPage() {
-    const { users,orders,setUsers } = useData()
+    const { users, orders, loading, errors, updateCustomer, deleteCustomer } = useData()
     const [search, setSearch] = useState('')
     const [role, setRole] = useState('all')
     const [editingUser, setEditingUser] = useState<User | null>(null)
+    const [deletingUser, setDeletingUser] = useState<User | null>(null)
 
     const stats = [
         {
@@ -54,11 +69,11 @@ export function UsersPage() {
         setEditingUser(user)
     }
 
-    function handleEditSave(
+    async function handleEditSave(
         id: string,
         name: string,
         email: string,
-    ): string | null {
+    ): Promise<string | null> {
         const existingUser = users.find(user => user.id === id)
 
         if (!existingUser || existingUser.role !== 'customer') {
@@ -75,14 +90,13 @@ export function UsersPage() {
             return 'An account with this email already exists.'
         }
 
-        setUsers(previousUsers =>
-            previousUsers.map(user =>
-                user.id === id ? { ...user, name, email } : user,
-            ),
-        )
-
-        setEditingUser(null)
-        return null
+        try {
+            await updateCustomer(id, { name, email })
+            setEditingUser(null)
+            return null
+        } catch (error) {
+            return getErrorMessage(error)
+        }
     }
 
     function handleDelete(user: User) {
@@ -90,9 +104,17 @@ export function UsersPage() {
             return
         }
 
-        setUsers(previousUsers =>
-            previousUsers.filter(existingUser => existingUser.id !== user.id),
-        )
+        setDeletingUser(user)
+    }
+
+    async function handleDeleteConfirm(id: string): Promise<string | null> {
+        try {
+            await deleteCustomer(id)
+            setDeletingUser(null)
+            return null
+        } catch (error) {
+            return getErrorMessage(error)
+        }
     }
 
     return (
@@ -101,6 +123,13 @@ export function UsersPage() {
                 title="Users"
                 description="Manage customer accounts and view account roles."
             />
+
+            {errors.users && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load users</AlertTitle>
+                    <AlertDescription>{errors.users}</AlertDescription>
+                </Alert>
+            )}
 
             <AdminStats items={stats} />
 
@@ -115,13 +144,19 @@ export function UsersPage() {
                 resultCount={filteredUsers.length}
             />
 
-            <UsersTable
-                users={filteredUsers}
-                orders={orders}
-                totalUsers={users.length}
-                onEdit={handleEdit}
-                onDelete={handleDelete}
-            />
+            {loading.users ? (
+                <p className="py-12 text-center text-stone-500">
+                    Loading users…
+                </p>
+            ) : (
+                <UsersTable
+                    users={filteredUsers}
+                    orders={orders}
+                    totalUsers={users.length}
+                    onEdit={handleEdit}
+                    onDelete={handleDelete}
+                />
+            )}
 
             {editingUser && (
                 <EditUserDialog
@@ -129,6 +164,15 @@ export function UsersPage() {
                     user={editingUser}
                     onClose={() => setEditingUser(null)}
                     onSave={handleEditSave}
+                />
+            )}
+
+            {deletingUser && (
+                <ConfirmDeleteDialog
+                    title="Delete customer?"
+                    description={`${deletingUser.name}'s account will be deleted.`}
+                    onClose={() => setDeletingUser(null)}
+                    onConfirm={() => handleDeleteConfirm(deletingUser.id)}
                 />
             )}
         </>

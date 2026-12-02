@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import AdminPageHeader from '@/components/admin/AdminPageHeader'
 import AdminStats from '@/components/admin/AdminStats'
 import AdminFilters from '@/components/admin/AdminFilters'
@@ -12,10 +14,28 @@ const statusOptions = [
     { label: 'Finished', value: 'finished' },
 ]
 
+function getErrorMessage(error: unknown): string {
+    if (isAxiosError<{ message?: string }>(error)) {
+        return (
+            error.response?.data?.message ??
+            'Unable to contact the server. Please try again.'
+        )
+    }
+
+    return 'An unexpected error occurred. Please try again.'
+}
+
 export function AdminReservationsPage() {
-    const { reservations, setReservations, users } = useData()
+    const {
+        reservations,
+        users,
+        loading,
+        errors,
+        updateReservationStatus,
+    } = useData()
     const [search, setSearch] = useState('')
     const [status, setStatus] = useState('all')
+    const [actionError, setActionError] = useState('')
 
     const stats = [
         {
@@ -56,14 +76,14 @@ export function AdminReservationsPage() {
         return matchesSearch && matchesStatus
     })
 
-    function handleStatusChange(id: string, status: ReservationStatus) {
-        setReservations(previousReservations =>
-            previousReservations.map(reservation =>
-                reservation.id === id
-                    ? { ...reservation, status }
-                    : reservation,
-            ),
-        )
+    async function handleStatusChange(id: string, status: ReservationStatus) {
+        setActionError('')
+
+        try {
+            await updateReservationStatus(id, status)
+        } catch (error) {
+            setActionError(getErrorMessage(error))
+        }
     }
 
     return (
@@ -72,6 +92,20 @@ export function AdminReservationsPage() {
                 title="Reservations"
                 description="Table reservations and events in one list. Finish them after the visit."
             />
+
+            {errors.reservations && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not load reservations</AlertTitle>
+                    <AlertDescription>{errors.reservations}</AlertDescription>
+                </Alert>
+            )}
+
+            {actionError && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Could not update the reservation</AlertTitle>
+                    <AlertDescription>{actionError}</AlertDescription>
+                </Alert>
+            )}
 
             <AdminStats items={stats} />
 
@@ -86,12 +120,18 @@ export function AdminReservationsPage() {
                 resultCount={filteredReservations.length}
             />
 
-            <ReservationsTable
-                reservations={filteredReservations}
-                users={users}
-                totalReservations={reservations.length}
-                onStatusChange={handleStatusChange}
-            />
+            {loading.reservations ? (
+                <p className="py-12 text-center text-stone-500">
+                    Loading reservations…
+                </p>
+            ) : (
+                <ReservationsTable
+                    reservations={filteredReservations}
+                    users={users}
+                    totalReservations={reservations.length}
+                    onStatusChange={handleStatusChange}
+                />
+            )}
         </>
     )
 }
