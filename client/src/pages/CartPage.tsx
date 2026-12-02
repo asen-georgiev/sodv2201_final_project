@@ -1,49 +1,70 @@
-import { ArrowRight } from 'lucide-react'
-import { NavLink } from 'react-router-dom'
+import {ArrowRight} from 'lucide-react'
+import {NavLink} from 'react-router-dom'
 import UserPageHeader from '@/components/UserPageHeader'
 import CartItems from '@/components/cart/CartItems'
 import useCart from '@/hooks/useCart'
-import useData from '@/hooks/useData'
-import type { CartDisplayItem } from '@/types/cart'
 import CheckoutForm from '@/components/cart/CheckoutForm'
-import type { CheckoutInput } from '@/components/cart/CheckoutForm'
+import type {CheckoutInput} from '@/components/cart/CheckoutForm'
 import useAuth from '@/hooks/useAuth'
-import { useState } from 'react'
-import type { Order, OrderItem } from '@/types/order'
+import {useState} from 'react'
+import type {Order} from '@/types/order'
 import {Alert, AlertDescription, AlertTitle,} from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 
 export default function CartPage() {
-    const { cart, updateQuantity, removeItem, clearCart } = useCart()
-    const { menu, setOrders } = useData()
-    const { currentUser } = useAuth()
+    const {
+        cart,
+        isLoading,
+        isUpdating,
+        error: providerError,
+        refreshCart,
+        updateQuantity,
+        removeItem,
+        checkout,
+    } = useCart()
+    const {currentUser} = useAuth()
+    const [cartError, setCartError] = useState('')
     const [checkoutError, setCheckoutError] = useState('')
     const [createdOrder, setCreatedOrder] = useState<Order | null>(null)
 
-    const displayItems: CartDisplayItem[] = cart.map(cartItem => {
-        const dish = menu.find(
-            item => item.id === cartItem.menuItemId,
-        )
-
-        return {
-            ...cartItem,
-            name: dish?.name ?? 'Removed menu item',
-            imageUrl: dish?.imageUrl ?? '',
-            price: dish?.price ?? 0,
-            isAvailable: dish?.isAvailable ?? false,
-        }
-    })
-
     const total = Number(
-        displayItems
+        cart
             .reduce((sum, item) => sum + item.price * item.quantity, 0)
             .toFixed(2),
     )
 
     const checkoutDisabled =
-        displayItems.length === 0 ||
-        displayItems.some(item => !item.isAvailable)
+        isLoading ||
+        isUpdating ||
+        Boolean(providerError) ||
+        cart.length === 0 ||
+        cart.some(item => !item.isAvailable)
 
-    function handleCheckout(input: CheckoutInput) {
+    async function handleQuantityChange(menuItemId: string, quantity: number) {
+        setCartError('')
+
+        try {
+            await updateQuantity(menuItemId, quantity)
+        } catch (error) {
+            setCartError(
+                error instanceof Error ? error.message : 'Could not update your cart.',
+            )
+        }
+    }
+
+    async function handleRemove(menuItemId: string) {
+        setCartError('')
+
+        try {
+            await removeItem(menuItemId)
+        } catch (error) {
+            setCartError(
+                error instanceof Error ? error.message : 'Could not update your cart.',
+            )
+        }
+    }
+
+    async function handleCheckout(input: CheckoutInput) {
         setCheckoutError('')
 
         if (!currentUser || currentUser.role !== 'customer') {
@@ -62,59 +83,35 @@ export default function CartPage() {
             return
         }
 
-        const orderItems: OrderItem[] = []
-
-        for (const cartItem of cart) {
-            const dish = menu.find(
-                item => item.id === cartItem.menuItemId,
+        if (cart.some(item => !item.isAvailable)) {
+            setCheckoutError(
+                'Some items are no longer available. Remove them before checkout.',
             )
-
-            if (!dish || !dish.isAvailable) {
-                setCheckoutError(
-                    'Some items are no longer available. Remove them before checkout.',
-                )
-                return
-            }
-
-            if (!Number.isInteger(cartItem.quantity) ||
-                cartItem.quantity < 1
-            ) {
-                setCheckoutError('Every item must have a valid positive quantity.')
-                return
-            }
-
-            orderItems.push({
-                menuItemId: dish.id,
-                name: dish.name,
-                price: dish.price,
-                quantity: cartItem.quantity,
-            })
+            return
         }
 
-        const orderTotal = Number(
-            orderItems
-                .reduce((sum, item) => sum + item.price * item.quantity, 0)
-                .toFixed(2),
-        )
-
-        const newOrder: Order = {
-            id: crypto.randomUUID(),
-            userId: currentUser.id,
-            items: orderItems,
-            fulfillmentType: input.fulfillmentType,
-            deliveryAddress:
-                input.fulfillmentType === 'delivery'
-                    ? input.deliveryAddress.trim()
-                    : '',
-            notes: input.notes.trim(),
-            total: orderTotal,
-            status: 'pending',
-            createdAt: new Date().toISOString(),
+        try {
+            const order = await checkout(input)
+            setCreatedOrder(order)
+        } catch (error) {
+            setCheckoutError(
+                error instanceof Error ? error.message : 'Could not place your order.',
+            )
         }
+    }
 
-        setOrders(previousOrders => [...previousOrders, newOrder])
-        clearCart()
-        setCreatedOrder(newOrder)
+    async function handleRetry() {
+        setCartError('')
+
+        try {
+            await refreshCart()
+        } catch (error) {
+            setCartError(
+                error instanceof Error
+                    ? error.message
+                    : 'Could not load your cart.',
+            )
+        }
     }
 
     return (
@@ -124,6 +121,26 @@ export default function CartPage() {
                 title="Your cart."
                 description="Make it your kind of meal. Review your items and choose how to enjoy them."
             />
+            {(providerError || cartError) && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertTitle>Cart request failed</AlertTitle>
+
+                    <AlertDescription>
+                        <p>{cartError || providerError}</p>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isLoading || isUpdating}
+                            onClick={handleRetry}
+                            className="mt-3"
+                        >
+                            {isUpdating ? 'Loading…' : 'Try again'}
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            )}
+
             {checkoutError && (
                 <Alert variant="destructive" className="mb-6">
                     <AlertTitle>Could not place order</AlertTitle>
@@ -143,18 +160,29 @@ export default function CartPage() {
 
             <div className="grid items-start gap-7 lg:grid-cols-[2fr_1fr]">
                 <div className="space-y-6">
-                    <CartItems
-                        items={displayItems}
-                        onQuantityChange={updateQuantity}
-                        onRemove={removeItem}
-                    />
+                    {isLoading ? (
+                        <p className="py-8 text-center text-stone-600">
+                            Loading your cart…
+                        </p>
+                    ) : providerError ? (
+                        <p className="py-8 text-center text-stone-600">
+                            Your cart could not be refreshed. Use Try again above.
+                        </p>
+                    ) : (
+                        <CartItems
+                            items={cart}
+                            isUpdating={isUpdating}
+                            onQuantityChange={handleQuantityChange}
+                            onRemove={handleRemove}
+                        />
+                    )}
 
                     <div className="flex justify-center">
                         <NavLink
                             to="/menu"
                             className="inline-flex items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold text-stone-600 hover:text-emerald-700"
                         >
-                            <ArrowRight className="size-4" />
+                            <ArrowRight className="size-4"/>
                             Continue browsing
                         </NavLink>
                     </div>

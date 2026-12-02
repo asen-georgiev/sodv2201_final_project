@@ -10,11 +10,12 @@ import {
 
 interface CartItemsProps {
     items: CartDisplayItem[]
+    isUpdating: boolean
     onQuantityChange: (menuItemId: string, quantity: number) => void
     onRemove: (menuItemId: string) => void
 }
 
-export default function CartItems({items, onQuantityChange, onRemove,}: CartItemsProps) {
+export default function CartItems({items, isUpdating, onQuantityChange, onRemove,}: CartItemsProps) {
     return (
         <Card className="gap-0 rounded-xl border-stone-200 bg-white shadow-none">
             <CardHeader>
@@ -70,6 +71,7 @@ export default function CartItems({items, onQuantityChange, onRemove,}: CartItem
                                                 variant="ghost"
                                                 size="icon"
                                                 className="size-8"
+                                                disabled={isUpdating}
                                                 onClick={() =>
                                                     onQuantityChange(
                                                         item.menuItemId,
@@ -93,7 +95,7 @@ export default function CartItems({items, onQuantityChange, onRemove,}: CartItem
                                                 variant="ghost"
                                                 size="icon"
                                                 className="size-8"
-                                                disabled={!item.isAvailable}
+                                                disabled={!item.isAvailable || isUpdating}
                                                 onClick={() =>
                                                     onQuantityChange(
                                                         item.menuItemId,
@@ -110,6 +112,7 @@ export default function CartItems({items, onQuantityChange, onRemove,}: CartItem
                                             type="button"
                                             variant="link"
                                             className="h-auto p-0 text-xs text-stone-500 underline hover:text-red-700"
+                                            disabled={isUpdating}
                                             onClick={() => onRemove(item.menuItemId)}
                                         >
                                             Remove

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import type { SubmitEvent } from 'react'
 import type { User } from '@/types/user'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import {
 interface EditUserDialogProps {
     user: User
     onClose: () => void
-    onSave: (id: string, name: string, email: string) => string | null
+    onSave: (id: string, name: string, email: string) => Promise<string | null>
 }
 
 export default function EditUserDialog({
@@ -27,9 +27,12 @@ export default function EditUserDialog({
     const [name, setName] = useState(user.name)
     const [email, setEmail] = useState(user.email)
     const [error, setError] = useState('')
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (submittingRef.current) return
         setError('')
 
         const trimmedName = name.trim()
@@ -40,10 +43,24 @@ export default function EditUserDialog({
             return
         }
 
-        const saveError = onSave(user.id, trimmedName, normalizedEmail)
+        submittingRef.current = true
+        setIsSubmitting(true)
 
-        if (saveError) {
-            setError(saveError)
+        try {
+            const saveError = await onSave(
+                user.id,
+                trimmedName,
+                normalizedEmail,
+            )
+
+            if (saveError) {
+                setError(saveError)
+            }
+        } catch {
+            setError('Could not save the customer. Please try again.')
+        } finally {
+            submittingRef.current = false
+            setIsSubmitting(false)
         }
     }
 
@@ -51,7 +68,9 @@ export default function EditUserDialog({
         <Dialog
             open
             onOpenChange={open => {
-                if (!open) onClose()
+                if (!open && !submittingRef.current) {
+                    onClose()
+                }
             }}
         >
             <DialogContent className="max-h-[90dvh] overflow-y-auto rounded-2xl p-7 sm:max-w-lg">
@@ -108,7 +127,12 @@ export default function EditUserDialog({
                         <Button
                             type="button"
                             variant="outline"
-                            onClick={onClose}
+                            disabled={isSubmitting}
+                            onClick={() => {
+                                if (!submittingRef.current) {
+                                    onClose()
+                                }
+                            }}
                             className="h-auto px-4 py-3"
                         >
                             Cancel
@@ -116,9 +140,10 @@ export default function EditUserDialog({
 
                         <Button
                             type="submit"
+                            disabled={isSubmitting}
                             className="h-auto bg-orange-600 px-4 py-3 text-white hover:bg-orange-700"
                         >
-                            Save changes
+                            {isSubmitting ? 'Saving…' : 'Save changes'}
                         </Button>
                     </DialogFooter>
                 </form>
