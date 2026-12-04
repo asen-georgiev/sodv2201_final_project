@@ -8,9 +8,10 @@ import useAuth from '@/hooks/useAuth'
 import useCart from '@/hooks/useCart'
 import useData from '@/hooks/useData'
 import type {MenuItem} from '@/types/menu'
+import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert'
 
 export default function HomePage() {
-    const {menu} = useData()
+    const {menu, loading, errors} = useData()
     const {currentUser} = useAuth()
     const {addItem} = useCart()
     const [selectedDish, setSelectedDish] = useState<MenuItem | null>(null)
@@ -19,9 +20,14 @@ export default function HomePage() {
         .filter(item => item.isPopular && item.isAvailable)
         .slice(0, 3)
 
-    function handleAddToCart(dish: MenuItem) {
-        addItem(dish.id)
+    async function handleAddToCart(dish: MenuItem) {
         setSelectedDish(null)
+
+        try {
+            await addItem(dish.id)
+        } catch {
+            return
+        }
     }
 
     return (
@@ -30,8 +36,16 @@ export default function HomePage() {
 
             <HomeBenefits/>
 
+            {errors.menu && (
+                <Alert variant="destructive" className="mt-10">
+                    <AlertTitle>Could not load the menu</AlertTitle>
+                    <AlertDescription>{errors.menu}</AlertDescription>
+                </Alert>
+            )}
+
             <FeaturedDishes
                 dishes={featuredDishes}
+                isLoading={loading.menu}
                 onSelect={setSelectedDish}
             />
 

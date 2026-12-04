@@ -5,10 +5,11 @@ import DishCard from '@/components/home/DishCard'
 
 interface FeaturedDishesProps {
     dishes: MenuItem[]
+    isLoading: boolean
     onSelect: (dish: MenuItem) => void
 }
 
-export default function FeaturedDishes({dishes, onSelect}: FeaturedDishesProps) {
+export default function FeaturedDishes({dishes, isLoading, onSelect}: FeaturedDishesProps) {
     return (
         <section aria-labelledby="featured-dishes-title" className="mt-10 md:mt-12">
             <div className="mb-6 flex items-end justify-between gap-4">
@@ -34,7 +35,11 @@ export default function FeaturedDishes({dishes, onSelect}: FeaturedDishesProps) 
                 </NavLink>
             </div>
 
-            {dishes.length === 0 ? (
+            {isLoading ? (
+                <p className="py-8 text-center text-stone-600">
+                    Loading our featured dishes…
+                </p>
+            ) : dishes.length === 0 ? (
                 <p className="py-8 text-center text-stone-600">
                     Our featured dishes are coming back soon.
                 </p>
