@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useRef, useState} from 'react'
 import type {SubmitEvent} from 'react'
 import type {User} from '@/types/user'
 import {Button} from '@/components/ui/button'
@@ -19,7 +19,7 @@ export interface AccountDetailsInput {
 
 interface AccountDetailsFormProps {
     user: User
-    onSave: (input: AccountDetailsInput) => string
+    onSave: (input: AccountDetailsInput) => Promise<string | null>
 }
 
 export default function AccountDetailsForm({user, onSave}: AccountDetailsFormProps) {
@@ -30,20 +30,34 @@ export default function AccountDetailsForm({user, onSave}: AccountDetailsFormPro
     })
     const [error, setError] = useState('')
     const [saved, setSaved] = useState(false)
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
+
+        if (submittingRef.current) return
+
+        submittingRef.current = true
+        setIsSubmitting(true)
+        setError('')
         setSaved(false)
 
-        const saveError = onSave(formData)
+        try {
+            const saveError = await onSave(formData)
 
-        if (saveError) {
-            setError(saveError)
-            return
+            if (saveError) {
+                setError(saveError)
+                return
+            }
+
+            setSaved(true)
+        } catch {
+            setError('Could not save your details. Please try again.')
+        } finally {
+            submittingRef.current = false
+            setIsSubmitting(false)
         }
-
-        setError('')
-        setSaved(true)
     }
 
     return (
@@ -127,9 +141,10 @@ export default function AccountDetailsForm({user, onSave}: AccountDetailsFormPro
 
                     <Button
                         type="submit"
+                        disabled={isSubmitting}
                         className="mt-6 h-auto bg-orange-600 px-4 py-3 text-white hover:bg-orange-700"
                     >
-                        Save changes
+                        {isSubmitting ? 'Saving…' : 'Save changes'}
                     </Button>
                 </form>
             </CardContent>
