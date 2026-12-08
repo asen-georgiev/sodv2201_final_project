@@ -19,7 +19,7 @@ export default function RegisterForm() {
     const { register } = useAuth()
     const navigate = useNavigate()
 
-    function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
         event.preventDefault()
         setError('')
 
@@ -28,7 +28,7 @@ export default function RegisterForm() {
             return
         }
 
-        const result = register(formData)
+        const result = await register(formData)
 
         if (result.success === false) {
             setError(result.error)
