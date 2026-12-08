@@ -68,12 +68,13 @@ export default function CancelReservationDialog({reservation, onConfirm, onClose
                                 type="button"
                                 variant="outline"
                                 size="icon"
+                                disabled={isSubmitting}
                                 aria-label="Close dialog"
                                 className="text-stone-600"
                             />
                         }
                     >
-                        <X className="size-4"/>
+                        <X className="size-4" />
                     </DialogClose>
                 </div>
 

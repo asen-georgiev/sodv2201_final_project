@@ -79,12 +79,15 @@ export default function AccountDetailsForm({user, onSave}: AccountDetailsFormPro
                                 name="name"
                                 autoComplete="name"
                                 value={formData.name}
-                                onChange={event =>
+                                disabled={isSubmitting}
+                                onChange={event => {
+                                    setSaved(false)
+                                    setError('')
                                     setFormData(previous => ({
                                         ...previous,
                                         name: event.target.value,
                                     }))
-                                }
+                                }}
                                 required
                             />
                         </div>
@@ -98,12 +101,15 @@ export default function AccountDetailsForm({user, onSave}: AccountDetailsFormPro
                                 type="tel"
                                 autoComplete="tel"
                                 value={formData.phone}
-                                onChange={event =>
+                                disabled={isSubmitting}
+                                onChange={event => {
+                                    setSaved(false)
+                                    setError('')
                                     setFormData(previous => ({
                                         ...previous,
                                         phone: event.target.value,
                                     }))
-                                }
+                                }}
                             />
                         </div>
 
@@ -116,12 +122,15 @@ export default function AccountDetailsForm({user, onSave}: AccountDetailsFormPro
                                 type="email"
                                 autoComplete="email"
                                 value={formData.email}
-                                onChange={event =>
+                                disabled={isSubmitting}
+                                onChange={event => {
+                                    setSaved(false)
+                                    setError('')
                                     setFormData(previous => ({
                                         ...previous,
                                         email: event.target.value,
                                     }))
-                                }
+                                }}
                                 required
                             />
                         </div>

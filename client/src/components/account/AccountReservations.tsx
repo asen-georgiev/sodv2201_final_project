@@ -12,7 +12,7 @@ import {
 
 interface AccountReservationsProps {
     reservations: Reservation[]
-    onEdit: () => void
+    onEdit: (reservation: Reservation) => void
     onCancel: (reservation: Reservation) => void
 }
 
@@ -96,7 +96,7 @@ export default function AccountReservations({reservations, onEdit, onCancel}: Ac
                                                     type="button"
                                                     variant="outline"
                                                     size="sm"
-                                                    onClick={onEdit}
+                                                    onClick={() => onEdit(reservation)}
                                                     className="border-stone-200 bg-white text-stone-900 hover:bg-stone-100"
                                                 >
                                                     Edit

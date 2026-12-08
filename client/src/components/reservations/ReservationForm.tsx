@@ -1,7 +1,13 @@
-import { useState } from 'react'
-import type { SubmitEvent, Dispatch, SetStateAction } from 'react'
+import { useRef, useState } from 'react'
+import type { SubmitEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { isAxiosError } from 'axios'
 import { CalendarDays, ArrowRight } from 'lucide-react'
+
+import type { ReservationInput } from '@/services/reservationsService'
+import type { User } from '@/types/user'
+import type { Reservation, EventType } from '@/types/reservation'
+
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -16,35 +22,34 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 
-import type { User } from '@/types/user'
-import type { Reservation, EventType } from '@/types/reservation'
 import ReservationConfirmationDialog from './ReservationConfirmationDialog'
-
-type ReservationFormData = Pick<
-    Reservation,
-    | 'type'
-    | 'date'
-    | 'time'
-    | 'guests'
-    | 'phone'
-    | 'notes'
-    | 'eventType'
-    | 'menuPreference'
->
 
 interface ReservationFormProps {
   currentUser: User | null
-  setReservations: Dispatch<SetStateAction<Reservation[]>>
+
+  createReservation?: (
+      input: ReservationInput,
+  ) => Promise<Reservation>
+
+  reservation?: Reservation
+
+  updateReservation?: (
+      id: string,
+      input: ReservationInput,
+  ) => Promise<Reservation>
+
+  onSaved?: () => void
+  onSubmittingChange?: (isSubmitting: boolean) => void
 }
 
 const timeOptions = [
-  { value: '17:00', disabled: false },
-  { value: '17:30', disabled: false },
-  { value: '18:00', disabled: false },
-  { value: '18:30', disabled: false },
-  { value: '19:00', disabled: true },
-  { value: '19:30', disabled: false },
-  { value: '20:00', disabled: false },
+  '17:00',
+  '17:30',
+  '18:00',
+  '18:30',
+  '19:00',
+  '19:30',
+  '20:00',
 ]
 
 const eventOptions: { value: EventType; label: string }[] = [
@@ -59,25 +64,51 @@ const menuOptions = [
   'Discuss a group menu',
 ]
 
-export default function ReservationForm({
-                                          currentUser,
-                                          setReservations,
-                                        }: ReservationFormProps) {
-  const navigate = useNavigate()
-
-  const [formData, setFormData] = useState<ReservationFormData>({
+function initialForm(phone: string): ReservationInput {
+  return {
     type: 'table',
     date: '',
     time: '',
     guests: 2,
-    phone: currentUser?.phone ?? '',
+    phone,
     notes: '',
     eventType: null,
     menuPreference: '',
+  }
+}
+
+export default function ReservationForm({
+                                          currentUser,
+                                          createReservation,
+                                          reservation,
+                                          updateReservation,
+                                          onSaved,
+                                          onSubmittingChange,
+                                        }: ReservationFormProps) {
+  const navigate = useNavigate()
+  const isEditing = reservation !== undefined
+
+  const [formData, setFormData] = useState<ReservationInput>(() => {
+    if (reservation) {
+      return {
+        type: reservation.type,
+        date: reservation.date,
+        time: reservation.time,
+        guests: reservation.guests,
+        phone: reservation.phone,
+        notes: reservation.notes,
+        eventType: reservation.eventType,
+        menuPreference: reservation.menuPreference,
+      }
+    }
+
+    return initialForm(currentUser?.phone ?? '')
   })
 
   const [message, setMessage] = useState('')
   const [showConfirmation, setShowConfirmation] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const submittingRef = useRef(false)
 
   const today = new Date()
   const minimumDate = [
@@ -86,8 +117,11 @@ export default function ReservationForm({
     String(today.getDate()).padStart(2, '0'),
   ].join('-')
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+
+    if (submittingRef.current) return
+
     setMessage('')
 
     if (!currentUser || currentUser.role !== 'customer') {
@@ -95,16 +129,27 @@ export default function ReservationForm({
       return
     }
 
-    const selectedTime = timeOptions.find(
-        option => option.value === formData.time,
-    )
+    if (
+        reservation &&
+        (
+            reservation.userId !== currentUser.id ||
+            reservation.status !== 'pending'
+        )
+    ) {
+      setMessage('Only your pending reservations can be edited.')
+      return
+    }
 
     if (
-        !formData.date ||
-        !selectedTime ||
-        selectedTime.disabled
+        (isEditing && !updateReservation) ||
+        (!isEditing && !createReservation)
     ) {
-      setMessage('Choose a valid date and available time.')
+      setMessage('The reservation form is not configured correctly.')
+      return
+    }
+
+    if (!formData.date || !timeOptions.includes(formData.time)) {
+      setMessage('Choose a valid date and time.')
       return
     }
 
@@ -127,45 +172,79 @@ export default function ReservationForm({
       return
     }
 
-    if (!formData.phone.trim()) {
-      setMessage('Enter a contact phone number.')
+    const phone = formData.phone.trim()
+    const phoneDigits = phone.replace(/\D/g, '')
+
+    if (
+        !/^\+?[\d\s()-]+$/.test(phone) ||
+        !/^1?\d{10}$/.test(phoneDigits)
+    ) {
+      setMessage('Please enter a valid phone number.')
       return
     }
 
     if (
         formData.type === 'event' &&
-        (!formData.eventType ||
-            !menuOptions.includes(formData.menuPreference))
+        (
+            !formData.eventType ||
+            !menuOptions.includes(formData.menuPreference)
+        )
     ) {
       setMessage('Please complete the special event fields.')
       return
     }
 
-    const newReservation: Reservation = {
+    if (formData.notes.trim().length > 500) {
+      setMessage('Special requests can be at most 500 characters.')
+      return
+    }
+
+    const input: ReservationInput = {
       ...formData,
-      id: crypto.randomUUID(),
-      userId: currentUser.id,
-      phone: formData.phone.trim(),
+      phone,
       notes: formData.notes.trim(),
       eventType: formData.type === 'table' ? null : formData.eventType,
       menuPreference:
           formData.type === 'table' ? '' : formData.menuPreference,
-      status: 'pending',
     }
 
-    setReservations(previous => [...previous, newReservation])
-    setShowConfirmation(true)
+    submittingRef.current = true
+    setIsSubmitting(true)
+    onSubmittingChange?.(true)
 
-    setFormData({
-      type: 'table',
-      date: '',
-      time: '',
-      guests: 2,
-      phone: currentUser.phone,
-      notes: '',
-      eventType: null,
-      menuPreference: '',
-    })
+    let editSaved = false
+
+    try {
+      if (reservation && updateReservation) {
+        await updateReservation(reservation.id, input)
+        editSaved = true
+      } else if (!reservation && createReservation) {
+        await createReservation(input)
+
+        setFormData(initialForm(currentUser.phone))
+        setShowConfirmation(true)
+      }
+    } catch (error) {
+      const fallback = isEditing
+          ? 'Failed to update reservation. Please try again.'
+          : 'Failed to create reservation. Please try again.'
+
+      if (isAxiosError<{ message?: string }>(error)) {
+        setMessage(error.response?.data?.message ?? fallback)
+      } else {
+        setMessage(
+            error instanceof Error ? error.message : fallback,
+        )
+      }
+    } finally {
+      submittingRef.current = false
+      setIsSubmitting(false)
+      onSubmittingChange?.(false)
+    }
+
+    if (editSaved) {
+      onSaved?.()
+    }
   }
 
   if (!currentUser) {
@@ -209,276 +288,328 @@ export default function ReservationForm({
       <>
         <Card className="min-w-0 w-full rounded-xl border-stone-200 bg-white shadow-none">
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <h2 className="text-2xl font-semibold text-stone-900">
-                Make a reservation
-              </h2>
-
-              <Tabs
-                  value={formData.type}
-                  onValueChange={value => {
-                    if (value === 'table' || value === 'event') {
-                      setFormData(previous => ({
-                        ...previous,
-                        type: value,
-                      }))
-                      setMessage('')
-                    }
-                  }}
+            <form onSubmit={handleSubmit} noValidate>
+              <fieldset
+                  disabled={isSubmitting}
+                  className="min-w-0 space-y-5 border-0 p-0"
               >
-                <TabsList className="grid h-12! w-full grid-cols-2 p-1">
-                  <TabsTrigger value="table" className="h-full py-0">
-                    <CalendarDays className="size-4 text-emerald-700" />
-                    Table reservation
-                  </TabsTrigger>
+                <h2 className="text-2xl font-semibold text-stone-900">
+                  {isEditing
+                      ? 'Reservation details'
+                      : 'Make a reservation'}
+                </h2>
 
-                  <TabsTrigger value="event" className="h-full py-0">
-                    Special event
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="reservation-name">Full name</Label>
-                  <Input
-                      id="reservation-name"
-                      value={currentUser.name}
-                      readOnly
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="reservation-email">Email address</Label>
-                  <Input
-                      id="reservation-email"
-                      type="email"
-                      value={currentUser.email}
-                      readOnly
-                  />
-                </div>
-
-                <div className="min-w-0 space-y-2">
-                  <Label htmlFor="reservation-date">Date</Label>
-                  <Input
-                      id="reservation-date"
-                      type="date"
-                      min={minimumDate}
-                      value={formData.date}
-                      onChange={event =>
-                          setFormData(previous => ({
-                            ...previous,
-                            date: event.target.value,
-                          }))
-                      }
-                      required
-                  />
-                </div>
-
-                <div className="min-w-0 space-y-2">
-                  <Label htmlFor="reservation-time">Time</Label>
-
-                  <Select
-                      value={formData.time}
-                      onValueChange={value => {
-                        if (value !== null) {
-                          setFormData(previous => ({
-                            ...previous,
-                            time: value,
-                          }))
-                        }
-                      }}
-                      required
-                  >
-                    <SelectTrigger
-                        id="reservation-time"
-                        className="h-9! w-full"
-                    >
-                      <SelectValue placeholder="Choose time">
-                        {formData.time || 'Choose time'}
-                      </SelectValue>
-                    </SelectTrigger>
-
-                    <SelectContent>
-                      {timeOptions.map(option => (
-                          <SelectItem
-                              key={option.value}
-                              value={option.value}
-                              disabled={option.disabled}
-                          >
-                            {option.value}
-                            {option.disabled ? ' — Unavailable' : ''}
-                          </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="reservation-guests">
-                    Number of guests
-                  </Label>
-                  <Input
-                      id="reservation-guests"
-                      type="number"
-                      min={1}
-                      max={40}
-                      step={1}
-                      value={formData.guests}
-                      onChange={event =>
-                          setFormData(previous => ({
-                            ...previous,
-                            guests: Number(event.target.value),
-                          }))
-                      }
-                      required
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="reservation-phone">Phone number</Label>
-                  <Input
-                      id="reservation-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      value={formData.phone}
-                      onChange={event =>
-                          setFormData(previous => ({
-                            ...previous,
-                            phone: event.target.value,
-                          }))
-                      }
-                      required
-                  />
-                </div>
-              </div>
-
-              {formData.type === 'event' && (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-2">
-                      <Label htmlFor="reservation-event">Event type</Label>
-
-                      <Select
-                          value={formData.eventType ?? ''}
-                          onValueChange={value => {
-                            const selected = eventOptions.find(
-                                option => option.value === value,
-                            )
-
-                            if (selected) {
-                              setFormData(previous => ({
-                                ...previous,
-                                eventType: selected.value,
-                              }))
-                            }
-                          }}
-                          required
-                      >
-                        <SelectTrigger
-                            id="reservation-event"
-                            className="h-9! w-full"
-                        >
-                          <SelectValue placeholder="Select event type">
-                            {eventOptions.find(
-                                option => option.value === formData.eventType,
-                            )?.label ?? 'Select event type'}
-                          </SelectValue>
-                        </SelectTrigger>
-
-                        <SelectContent>
-                          {eventOptions.map(option => (
-                              <SelectItem
-                                  key={option.value}
-                                  value={option.value}
-                              >
-                                {option.label}
-                              </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="min-w-0 space-y-2">
-                      <Label htmlFor="reservation-menu">Menu preference</Label>
-
-                      <Select
-                          value={formData.menuPreference}
-                          onValueChange={value => {
-                            if (value !== null) {
-                              setFormData(previous => ({
-                                ...previous,
-                                menuPreference: value,
-                              }))
-                            }
-                          }}
-                          required
-                      >
-                        <SelectTrigger
-                            id="reservation-menu"
-                            className="h-9! w-full"
-                        >
-                          <SelectValue placeholder="Select menu preference">
-                            {formData.menuPreference || 'Select menu preference'}
-                          </SelectValue>
-                        </SelectTrigger>
-
-                        <SelectContent>
-                          {menuOptions.map(option => (
-                              <SelectItem key={option} value={option}>
-                                {option}
-                              </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="reservation-notes">
-                  Special requests (optional)
-                </Label>
-                <Textarea
-                    id="reservation-notes"
-                    value={formData.notes}
-                    onChange={event =>
+                <Tabs
+                    value={formData.type}
+                    onValueChange={value => {
+                      if (
+                          !submittingRef.current &&
+                          (value === 'table' || value === 'event')
+                      ) {
                         setFormData(previous => ({
                           ...previous,
-                          notes: event.target.value,
+                          type: value,
                         }))
-                    }
-                    rows={3}
-                    placeholder="Dietary needs, accessibility, or a special occasion..."
-                    className="min-h-24"
-                />
-              </div>
+                        setMessage('')
+                      }
+                    }}
+                >
+                  <TabsList className="grid h-12! w-full grid-cols-2 p-1">
+                    <TabsTrigger
+                        value="table"
+                        disabled={isSubmitting}
+                        className="h-full py-0"
+                    >
+                      <CalendarDays className="size-4 text-emerald-700" />
+                      Table reservation
+                    </TabsTrigger>
 
-              <div className="flex items-start gap-3 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">
-                <CalendarDays className="mt-0.5 size-4 shrink-0" />
-                <span>
-                Unavailable times cannot be selected. Your confirmation
-                will appear after you submit.
-              </span>
-              </div>
+                    <TabsTrigger
+                        value="event"
+                        disabled={isSubmitting}
+                        className="h-full py-0"
+                    >
+                      Special event
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
 
-              {message && (
-                  <p role="alert" className="text-sm text-red-700">
-                    {message}
-                  </p>
-              )}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="reservation-name">
+                      Full name
+                    </Label>
 
-              <Button
-                  type="submit"
-                  className="h-auto bg-orange-600 px-5 py-3 text-white hover:bg-orange-700"
-              >
-                Request reservation
-                <ArrowRight className="size-4" />
-              </Button>
+                    <Input
+                        id="reservation-name"
+                        value={currentUser.name}
+                        readOnly
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="reservation-email">
+                      Email address
+                    </Label>
+
+                    <Input
+                        id="reservation-email"
+                        type="email"
+                        value={currentUser.email}
+                        readOnly
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="reservation-date">
+                      Date
+                    </Label>
+
+                    <Input
+                        id="reservation-date"
+                        type="date"
+                        min={minimumDate}
+                        value={formData.date}
+                        onChange={event =>
+                            setFormData(previous => ({
+                              ...previous,
+                              date: event.target.value,
+                            }))
+                        }
+                        required
+                    />
+                  </div>
+
+                  <div className="min-w-0 space-y-2">
+                    <Label htmlFor="reservation-time">
+                      Time
+                    </Label>
+
+                    <Select
+                        value={formData.time}
+                        disabled={isSubmitting}
+                        onValueChange={value => {
+                          if (value !== null) {
+                            setFormData(previous => ({
+                              ...previous,
+                              time: value,
+                            }))
+                          }
+                        }}
+                        required
+                    >
+                      <SelectTrigger
+                          id="reservation-time"
+                          className="h-9! w-full"
+                      >
+                        <SelectValue>
+                          {formData.time || 'Choose time'}
+                        </SelectValue>
+                      </SelectTrigger>
+
+                      <SelectContent>
+                        {timeOptions.map(time => (
+                            <SelectItem
+                                key={time}
+                                value={time}
+                            >
+                              {time}
+                            </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="reservation-guests">
+                      Number of guests
+                    </Label>
+
+                    <Input
+                        id="reservation-guests"
+                        type="number"
+                        min={1}
+                        max={40}
+                        step={1}
+                        value={formData.guests}
+                        onChange={event =>
+                            setFormData(previous => ({
+                              ...previous,
+                              guests: Number(event.target.value),
+                            }))
+                        }
+                        required
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="reservation-phone">
+                      Phone number
+                    </Label>
+
+                    <Input
+                        id="reservation-phone"
+                        type="tel"
+                        autoComplete="tel"
+                        value={formData.phone}
+                        onChange={event =>
+                            setFormData(previous => ({
+                              ...previous,
+                              phone: event.target.value,
+                            }))
+                        }
+                        required
+                    />
+                  </div>
+                </div>
+
+                {formData.type === 'event' && (
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor="reservation-event">
+                          Event type
+                        </Label>
+
+                        <Select
+                            value={formData.eventType ?? ''}
+                            disabled={isSubmitting}
+                            onValueChange={value => {
+                              const selected = eventOptions.find(
+                                  option => option.value === value,
+                              )
+
+                              if (selected) {
+                                setFormData(previous => ({
+                                  ...previous,
+                                  eventType: selected.value,
+                                }))
+                              }
+                            }}
+                            required
+                        >
+                          <SelectTrigger
+                              id="reservation-event"
+                              className="h-9! w-full"
+                          >
+                            <SelectValue>
+                              {eventOptions.find(
+                                  option =>
+                                      option.value ===
+                                      formData.eventType,
+                              )?.label ?? 'Select event type'}
+                            </SelectValue>
+                          </SelectTrigger>
+
+                          <SelectContent>
+                            {eventOptions.map(option => (
+                                <SelectItem
+                                    key={option.value}
+                                    value={option.value}
+                                >
+                                  {option.label}
+                                </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor="reservation-menu">
+                          Menu preference
+                        </Label>
+
+                        <Select
+                            value={formData.menuPreference}
+                            disabled={isSubmitting}
+                            onValueChange={value => {
+                              if (value !== null) {
+                                setFormData(previous => ({
+                                  ...previous,
+                                  menuPreference: value,
+                                }))
+                              }
+                            }}
+                            required
+                        >
+                          <SelectTrigger
+                              id="reservation-menu"
+                              className="h-9! w-full"
+                          >
+                            <SelectValue>
+                              {formData.menuPreference ||
+                                  'Select menu preference'}
+                            </SelectValue>
+                          </SelectTrigger>
+
+                          <SelectContent>
+                            {menuOptions.map(option => (
+                                <SelectItem
+                                    key={option}
+                                    value={option}
+                                >
+                                  {option}
+                                </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="reservation-notes">
+                    Special requests (optional)
+                  </Label>
+
+                  <Textarea
+                      id="reservation-notes"
+                      value={formData.notes}
+                      onChange={event =>
+                          setFormData(previous => ({
+                            ...previous,
+                            notes: event.target.value,
+                          }))
+                      }
+                      maxLength={500}
+                      rows={3}
+                      placeholder="Dietary needs, accessibility, or a special occasion..."
+                      className="min-h-24"
+                  />
+                </div>
+
+                <div className="flex items-start gap-3 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">
+                  <CalendarDays className="mt-0.5 size-4 shrink-0" />
+
+                  <span>
+                                    {isEditing
+                                        ? 'Update your booking details, then save your changes.'
+                                        : 'Choose a future date and time. Your confirmation will appear after your reservation is saved.'}
+                                </span>
+                </div>
+
+                {message && (
+                    <p role="alert" className="text-sm text-red-700">
+                      {message}
+                    </p>
+                )}
+
+                <Button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="h-auto bg-orange-600 px-5 py-3 text-white hover:bg-orange-700"
+                >
+                  {isSubmitting
+                      ? isEditing ? 'Saving…' : 'Submitting…'
+                      : isEditing ? 'Save changes' : 'Request reservation'}
+
+                  <ArrowRight className="size-4" />
+                </Button>
+              </fieldset>
             </form>
           </CardContent>
         </Card>
 
-        {showConfirmation && (
+        {!isEditing && showConfirmation && (
             <ReservationConfirmationDialog
                 onClose={() => setShowConfirmation(false)}
             />

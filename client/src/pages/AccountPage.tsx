@@ -28,10 +28,10 @@ function getErrorMessage(error: unknown): string {
 
 export default function AccountPage() {
     const {currentUser, isLoading, logout, updateMyProfile} = useAuth()
-    const {orders, reservations, loading, errors, cancelReservation} = useData()
+    const {orders, reservations, loading, errors, cancelReservation,updateReservation} = useData()
     const navigate = useNavigate()
     const [activeTab, setActiveTab] = useState<AccountTab>('orders')
-    const [editingReservation, setEditingReservation] = useState(false)
+    const [editingReservation, setEditingReservation] = useState<Reservation | null>(null)
     const [cancellingReservation, setCancellingReservation] = useState<Reservation | null>(null)
     const [signOutError, setSignOutError] = useState('')
 
@@ -166,7 +166,7 @@ export default function AccountPage() {
                         ) : (
                             <AccountReservations
                                 reservations={userReservations}
-                                onEdit={() => setEditingReservation(true)}
+                                onEdit={setEditingReservation}
                                 onCancel={setCancellingReservation}
                             />
                         )
@@ -182,7 +182,13 @@ export default function AccountPage() {
             </div>
 
             {editingReservation && (
-                <EditReservationDialog onClose={() => setEditingReservation(false)}/>
+                <EditReservationDialog
+                    key={editingReservation.id}
+                    reservation={editingReservation}
+                    currentUser={currentUser}
+                    updateReservation={updateReservation}
+                    onClose={() => setEditingReservation(null)}
+                />
             )}
 
             {cancellingReservation && (
