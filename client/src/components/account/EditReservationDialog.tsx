@@ -1,58 +1,101 @@
-import {NavLink} from 'react-router-dom'
-import {X} from 'lucide-react'
-import {Button} from '@/components/ui/button'
+import { useRef, useState } from 'react'
+import { X } from 'lucide-react'
+
+import type { User } from '@/types/user'
+import type { Reservation } from '@/types/reservation'
+import type { ReservationInput } from '@/services/reservationsService'
+
+import ReservationForm from '@/components/reservations/ReservationForm'
+import { Button } from '@/components/ui/button'
 import {
     Dialog,
-    DialogClose,
     DialogContent,
     DialogDescription,
     DialogTitle,
 } from '@/components/ui/dialog'
 
 interface EditReservationDialogProps {
+    reservation: Reservation
+    currentUser: User
+    updateReservation: (
+        id: string,
+        input: ReservationInput,
+    ) => Promise<Reservation>
     onClose: () => void
 }
 
-export default function EditReservationDialog({onClose}: EditReservationDialogProps) {
+export default function EditReservationDialog({
+                                                  reservation,
+                                                  currentUser,
+                                                  updateReservation,
+                                                  onClose,
+                                              }: EditReservationDialogProps) {
+    const [isSubmitting, setIsSubmitting] = useState(false)
+    const submittingRef = useRef(false)
+
+    function handleSubmittingChange(value: boolean) {
+        submittingRef.current = value
+        setIsSubmitting(value)
+    }
+
+    function handleClose() {
+        if (!submittingRef.current) {
+            onClose()
+        }
+    }
+
     return (
         <Dialog
             open
             onOpenChange={open => {
-                if (!open) onClose()
+                if (!open) handleClose()
             }}
         >
-            <DialogContent showCloseButton={false} className="rounded-2xl p-7 sm:max-w-md">
+            <DialogContent
+                showCloseButton={false}
+                className="max-h-[90dvh] overflow-y-auto rounded-2xl p-6 sm:max-w-2xl"
+            >
                 <div className="flex items-center justify-between gap-3">
                     <DialogTitle className="text-2xl font-bold tracking-tight">
                         Edit reservation
                     </DialogTitle>
 
-                    <DialogClose
-                        render={
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="icon"
-                                aria-label="Close dialog"
-                                className="text-stone-600"
-                            />
-                        }
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        disabled={isSubmitting}
+                        onClick={handleClose}
+                        aria-label="Close dialog"
+                        className="text-stone-600"
                     >
-                        <X className="size-4"/>
-                    </DialogClose>
+                        <X className="size-4" />
+                    </Button>
                 </div>
 
-                <DialogDescription className="mt-3 text-stone-600">
-                    Adjust a reservation using the same fields as the booking form.
+                <DialogDescription>
+                    Update your pending reservation and save your changes.
                 </DialogDescription>
 
-                <div className="mt-4 flex justify-end">
-                    <NavLink
-                        to="/reservations"
-                        className="inline-flex items-center justify-center rounded-lg bg-orange-600 px-4 py-3 text-sm font-semibold text-white hover:bg-orange-700"
+                <ReservationForm
+                    key={reservation.id}
+                    currentUser={currentUser}
+                    reservation={reservation}
+                    updateReservation={updateReservation}
+                    onSaved={onClose}
+                    onSubmittingChange={handleSubmittingChange}
+                />
+
+                <div className="flex justify-end">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isSubmitting}
+                        onClick={handleClose}
+                        className="h-auto px-4 py-3"
                     >
-                        Open booking form
-                    </NavLink>
+                        Cancel
+                    </Button>
                 </div>
             </DialogContent>
         </Dialog>

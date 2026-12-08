@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useState,useRef} from 'react'
 import HomeHero from '@/components/home/HomeHero'
 import HomeBenefits from '@/components/home/HomeBenefits'
 import FeaturedDishes from '@/components/home/FeaturedDishes'
@@ -8,20 +8,50 @@ import useAuth from '@/hooks/useAuth'
 import useCart from '@/hooks/useCart'
 import useData from '@/hooks/useData'
 import type {MenuItem} from '@/types/menu'
+import {Alert, AlertDescription, AlertTitle} from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 
 export default function HomePage() {
-    const {menu} = useData()
+    const {menu, loading, errors, refreshMenu} = useData()
     const {currentUser} = useAuth()
-    const {addItem} = useCart()
+    const {addItem, isLoading,isUpdating} = useCart()
     const [selectedDish, setSelectedDish] = useState<MenuItem | null>(null)
+    const [cartError, setCartError] = useState('')
+    const [isAdding, setIsAdding] = useState(false)
+    const addingRef = useRef(false)
 
     const featuredDishes = menu
         .filter(item => item.isPopular && item.isAvailable)
         .slice(0, 3)
 
-    function handleAddToCart(dish: MenuItem) {
-        addItem(dish.id)
-        setSelectedDish(null)
+    async function handleAddToCart(dish: MenuItem) {
+        if (
+            !dish.isAvailable ||
+            currentUser?.role !== 'customer' ||
+            isLoading ||
+            isUpdating ||
+            addingRef.current
+        ) {
+            return
+        }
+
+        addingRef.current = true
+        setIsAdding(true)
+        setCartError('')
+
+        try {
+            await addItem(dish.id)
+            setSelectedDish(null)
+        } catch (error) {
+            setCartError(
+                error instanceof Error
+                    ? error.message
+                    : 'Could not add this dish. Please try again.',
+            )
+        } finally {
+            addingRef.current = false
+            setIsAdding(false)
+        }
     }
 
     return (
@@ -30,10 +60,34 @@ export default function HomePage() {
 
             <HomeBenefits/>
 
-            <FeaturedDishes
-                dishes={featuredDishes}
-                onSelect={setSelectedDish}
-            />
+            {errors.menu ? (
+                <Alert variant="destructive" className="mt-10">
+                    <AlertTitle>Could not load the menu</AlertTitle>
+
+                    <AlertDescription>
+                        <p>{errors.menu}</p>
+
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={loading.menu}
+                            onClick={() => void refreshMenu()}
+                            className="mt-3"
+                        >
+                            {loading.menu ? 'Loading…' : 'Try again'}
+                        </Button>
+                    </AlertDescription>
+                </Alert>
+            ) : (
+                <FeaturedDishes
+                    dishes={featuredDishes}
+                    isLoading={loading.menu}
+                    onSelect={dish => {
+                        setCartError('')
+                        setSelectedDish(dish)
+                    }}
+                />
+            )}
 
             <ReservationCallout/>
 
@@ -41,8 +95,16 @@ export default function HomePage() {
                 <DishDetailsDialog
                     dish={selectedDish}
                     canOrder={currentUser?.role === 'customer'}
+                    isAdding={isAdding}
+                    isBusy={isLoading || isUpdating || isAdding}
+                    error={cartError}
                     onAddToCart={handleAddToCart}
-                    onClose={() => setSelectedDish(null)}
+                    onClose={() => {
+                        if (!addingRef.current) {
+                            setSelectedDish(null)
+                            setCartError('')
+                        }
+                    }}
                 />
             )}
         </div>
