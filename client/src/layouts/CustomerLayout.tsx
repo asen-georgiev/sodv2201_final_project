@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import Navbar from '@/components/Navbar'
 import Footer from '@/components/Footer'
+import ChatAssistant from "@/components/chatbot/ChatAssistant.tsx";
 
 
 
@@ -12,6 +13,7 @@ export default function CustomerLayout() {
                 <Outlet />
             </main>
             <Footer />
+            <ChatAssistant/>
         </div>
     )
 }
